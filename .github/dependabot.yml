@@ -10,6 +10,16 @@ updates:
     directory: /redmine-mulgara
     schedule:
       interval: weekly
+  # Note: merging a netbox bump publishes ghcr latest and the version tags;
+  # osl-admin pins the full tag, so hosts move only through a cookbook PR
+  - package-ecosystem: docker
+    directory: /netbox
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /netbox
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

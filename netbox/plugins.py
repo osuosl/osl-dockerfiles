@@ -3,9 +3,7 @@
 # Runtime configuration is provided by mounting a custom plugins.py via Chef.
 
 PLUGINS = [
-    'netbox_secrets',
     'netbox_floorplan',
-    'netbox_acls',
     'netbox_topology_views',
     'netbox_reorder_rack',
     'netbox_inventory',

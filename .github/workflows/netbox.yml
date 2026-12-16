@@ -46,14 +46,26 @@ jobs:
           docker run --rm --entrypoint="" ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test \
             uv pip list | tee /tmp/pip-list.txt
 
-          grep -i netbox-secrets /tmp/pip-list.txt
           grep -i netbox-floorplan /tmp/pip-list.txt
-          grep -i netbox-acls /tmp/pip-list.txt
           grep -i netbox-topology-views /tmp/pip-list.txt
           grep -i netbox-reorder-rack /tmp/pip-list.txt
           grep -i netbox-inventory /tmp/pip-list.txt
 
           echo "All plugins verified!"
+
+      - name: Verify plugins load in NetBox
+        run: |
+          # A plugin that fails to load (wrong NetBox version) is missing from the registry
+          docker run --rm --entrypoint="" \
+            -e SECRET_KEY=dummy-key-for-plugin-registry-check-only-0123456789abcdef \
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:test \
+            /opt/netbox/venv/bin/python /opt/netbox/netbox/manage.py shell \
+            -c "from netbox.registry import registry; print(sorted(registry['plugins']['installed']))" \
+            | tee /tmp/registry.txt
+
+          for p in netbox_floorplan netbox_topology_views netbox_reorder_rack netbox_inventory; do
+            grep -q "'$p'" /tmp/registry.txt || { echo "$p did not load"; exit 1; }
+          done
 
       - name: Log in to the Container registry
         if: contains(fromJSON('["push", "schedule"]'), github.event_name) || github.event_name == 'workflow_dispatch'
@@ -63,6 +75,19 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Derive version tags from the Dockerfile
+        if: contains(fromJSON('["push", "schedule"]'), github.event_name) || github.event_name == 'workflow_dispatch'
+        id: version
+        run: |
+          full=$(sed -nE 's|^FROM docker.io/netboxcommunity/netbox:(v[0-9]+\.[0-9]+\.[0-9]+-[0-9.]+)$|\1|p' netbox/Dockerfile)
+          minor=$(echo "$full" | sed -nE 's|^(v[0-9]+\.[0-9]+)\..*|\1|p')
+          if [ -z "$full" ] || [ -z "$minor" ]; then
+            echo "Could not read the NetBox base tag from netbox/Dockerfile"
+            exit 1
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "minor=$minor" >> "$GITHUB_OUTPUT"
+
       - name: Extract metadata (tags, labels) for Docker
         if: contains(fromJSON('["push", "schedule"]'), github.event_name) || github.event_name == 'workflow_dispatch'
         id: meta
@@ -71,7 +96,8 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest
-            type=raw,value=v4.4
+            type=raw,value=${{ steps.version.outputs.minor }}
+            type=raw,value=${{ steps.version.outputs.full }}
             type=sha,prefix=
             type=schedule,pattern={{date 'YYYYMMDD'}}
 

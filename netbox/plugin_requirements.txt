@@ -16,4 +16,4 @@ netbox-reorder-rack==1.1.5
 
 # Hardware inventory tracking
 # https://github.com/ArnesSI/netbox-inventory
-netbox-inventory==2.7.1
+netbox-inventory==2.7.2

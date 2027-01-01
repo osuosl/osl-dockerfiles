@@ -1,47 +1,37 @@
-# Single build container for OSL Packer image builds, for all architectures.
-#
-#   x86_64 (amd64) / aarch64 (arm64) -> AlmaLinux 9 + CentOS SIG OpenStack
-#   ppc64le                          -> AlmaLinux 8 + OSL OpenStack repo
-#                                       (RDO only ships ppc64le OpenStack for el8)
-#
-# The base image is selected automatically from the build architecture (BuildKit
-# TARGETARCH), so a plain `docker build` on each native node -- or
-# `docker build --platform linux/ppc64le ...` to cross-build -- produces the
-# right image with no extra flags.
-FROM almalinux:9 AS base-amd64
-FROM almalinux:9 AS base-arm64
-FROM almalinux:8 AS base-ppc64le
-
-FROM base-${TARGETARCH}
+# Single build container for OSL Packer image builds, by hand and in the CI of
+# cloud-images, on x86_64, aarch64 and ppc64le.
+FROM almalinux:9
 LABEL MAINTAINER="OSU Open Source Lab <dockerhub@osuosl.org>"
 
-ARG OS_RELEASE="yoga"
+# The openstack client OSL's clouds run, from the same repo osl-openstack uses
+COPY osuosl-openstack.repo /etc/yum.repos.d/osuosl-openstack.repo
 
-# OSL OpenStack repo, used only on ppc64le (moved into place in the RUN below).
-COPY osuosl-virt.repo /tmp/osuosl-virt.repo
-
-# xorriso is used by packer-templates' bin/remaster_freebsd_iso.sh to embed an
-# unattended installerconfig into the FreeBSD install ISO. Architecture-specific
-# extras: ppc64le gets the OpenStack repo from OSL's mirror plus python36; aarch64
-# needs the UEFI firmware (edk2-aarch64 / AAVMF) for FreeBSD's UEFI boot.
-RUN dnf install -y epel-release && \
-    if [ "$(uname -m)" = "ppc64le" ]; then \
-        mv /tmp/osuosl-virt.repo /etc/yum.repos.d/osuosl-virt.repo; \
-    else \
-        rm -f /tmp/osuosl-virt.repo; \
-        dnf install -y centos-release-openstack-${OS_RELEASE}; \
-    fi && \
+# xorriso, squashfs-tools, fakeroot and grub2 remaster the FreeBSD and ArchPOWER
+# install ISOs; aarch64 needs the UEFI firmware and ppc64le the grub modules
+RUN dnf install -y epel-release dnf-plugins-core && \
     dnf upgrade -y && \
-    dnf install -y --allowerasing wget git qemu-kvm xorriso unzip curl \
-        python3-openstackclient yum-utils gcc gcc-c++ make && \
-    if [ "$(uname -m)" = "ppc64le" ]; then dnf install -y python36; fi && \
+    dnf install -y --allowerasing cpio curl fakeroot gcc gcc-c++ git gnupg2 grub2-tools-extra make \
+        openssh-clients osuosl-openstack-cli python3-pyyaml qemu-img qemu-kvm squashfs-tools tzdata \
+        unzip util-linux wget xorriso && \
     if [ "$(uname -m)" = "aarch64" ]; then dnf install -y edk2-aarch64; fi && \
-    yum-config-manager --add-repo https://rpm.releases.hashicorp.com/RHEL/hashicorp.repo && \
-    dnf install -y packer && \
-    ln -s /usr/bin/packer /usr/local/bin/packer && \
-    curl -L https://omnitruck.cinc.sh/install.sh | bash && \
-    /opt/cinc/embedded/bin/gem install -N berkshelf && \
-    ln -s /opt/cinc/embedded/bin/berks /usr/local/bin/berks && \
-    ln -s /usr/libexec/qemu-kvm /usr/local/bin/qemu-kvm && \
+    if [ "$(uname -m)" = "ppc64le" ]; then dnf install -y grub2-ppc64le-modules; fi && \
+    dnf config-manager --add-repo https://rpm.releases.hashicorp.com/RHEL/hashicorp.repo && \
+    dnf install -y packer-1.16.3 && \
+    ln -sf /usr/bin/packer /usr/local/bin/packer && \
+    ln -s /usr/libexec/qemu-kvm /usr/local/bin/qemu-kvm
+
+# berks vendors the cookbooks the builds converge; Cinc Workstation, which also
+# brings cinc-auditor for the boot tests, is only built for x86_64
+RUN if [ "$(uname -m)" = "x86_64" ]; then \
+        curl -fsSL https://omnitruck.cinc.sh/install.sh | bash -s -- -P cinc-workstation -v 26 && \
+        ln -s /opt/cinc-workstation/bin/berks /opt/cinc-workstation/bin/cinc-auditor /usr/local/bin/; \
+    else \
+        curl -fsSL https://omnitruck.cinc.sh/install.sh | bash && \
+        /opt/cinc/embedded/bin/gem install -N berkshelf && \
+        ln -s /opt/cinc/embedded/bin/berks /usr/local/bin/berks; \
+    fi && \
     dnf remove -y gcc gcc-c++ make && \
     dnf clean all
+
+# Fail the build on any architecture where a tool does not run
+RUN openstack --version && packer version && berks --version && qemu-kvm --version

@@ -10,7 +10,7 @@ COPY osuosl-openstack.repo /etc/yum.repos.d/osuosl-openstack.repo
 # install ISOs; aarch64 needs the UEFI firmware and ppc64le the grub modules
 RUN dnf install -y epel-release dnf-plugins-core && \
     dnf upgrade -y && \
-    dnf install -y --allowerasing cpio curl fakeroot gcc gcc-c++ git gnupg2 grub2-tools-extra make \
+    dnf install -y --allowerasing cpio curl fakeroot gcc gcc-c++ git gnupg2 grub2-tools grub2-tools-extra make \
         openssh-clients osuosl-openstack-cli python3-pyyaml qemu-img qemu-kvm squashfs-tools tzdata \
         unzip util-linux wget xorriso && \
     if [ "$(uname -m)" = "aarch64" ]; then dnf install -y edk2-aarch64; fi && \
